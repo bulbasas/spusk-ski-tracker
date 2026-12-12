@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Спуск</string>
+    <string name="tile_label">Последний спуск</string>
+    <string name="tile_description">Средняя и максимальная скорость, повороты</string>
+    <string name="complication_label">Макс. скорость спуска</string>
+</resources>

@@ -40,6 +40,9 @@ object Tracker {
 
     /** The recording that has just been finished, to open it once. */
     val finished = MutableStateFlow<Session?>(null)
+
+    /** How many tracks the watch has handed over since the app started: the history is read again. */
+    val imported = MutableStateFlow(0)
 }
 
 /** A finished recording. The track is in [file], the runs are cached next to it as JSON. */

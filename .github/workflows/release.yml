@@ -1,4 +1,6 @@
-# Builds the APK signed with the release key and publishes it as a GitHub Release.
+# Builds the phone app and the watch app signed with the release key and publishes them as a GitHub Release:
+# Spusk-<version>.apk for the phone, Spusk-Wear-<version>.apk for the watch (adb) and
+# Spusk-Wear-<version>.aab for the watch (Play Console).
 # Started by hand from `main`. The key lives in the secrets of the environment `release`:
 # KEYSTORE_B64 (base64 of the .jks), KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.
 name: release
@@ -34,10 +36,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          name=$(sed -n 's/^spusk\.versionName=//p' gradle.properties | tr -d '[:space:]')
           test -n "$name"
           if gh release view "v$name" > /dev/null 2>&1; then
-            echo "::error::Release v$name already exists: raise versionCode and versionName in app/build.gradle.kts"
+            echo "::error::Release v$name already exists: raise spusk.versionCode and spusk.versionName in gradle.properties"
             exit 1
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -62,33 +64,25 @@ jobs:
           } > keystore.properties
 
       - name: Algorithms
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew :core:test testDebugUnitTest
 
       - name: Release build
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease :wear:bundleRelease
 
-      - name: The APK is signed with the release key
+      # The phone app and the watch app must have one signature, or the Data Layer does not connect them.
+      - name: Everything is signed with the release key
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VERSION: ${{ steps.version.outputs.name }}
         run: |
-          apk=app/build/outputs/apk/release/app-release.apk
-          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          "$apksigner" verify --print-certs "$apk" > signer.txt
-          digest() { tr -d ': \n' | tr 'A-F' 'a-f'; }
-          # "Signer #1 certificate SHA-256 digest: …" up to build-tools 36, "V2 Signer: certificate SHA-256 digest: …" from 37.
-          # Every signer must be the release key.
-          signed=$(sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: //p' signer.txt | tr -d ': ' | tr 'A-F' 'a-f' | sort -u)
-          key=$(keytool -list -v -keystore release.jks -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD \
-            | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | digest)
-          test -n "$key" || { echo "::error::Cannot read the key $KEY_ALIAS from the keystore"; exit 1; }
-          if [ "$signed" != "$key" ]; then
-            grep -i "certificate DN\|SHA-256" signer.txt || cat signer.txt # public data of the certificates
-            echo "::error::The APK is not signed with the release key"
-            exit 1
-          fi
-          echo "Signed with the release key, SHA-256 $signed"
-          cp "$apk" "Spusk-${{ steps.version.outputs.name }}.apk"
+          phone=app/build/outputs/apk/release/app-release.apk
+          watch=wear/build/outputs/apk/release/wear-release.apk
+          bundle=wear/build/outputs/bundle/release/wear-release.aab
+          bash tools/check_signature.sh release.jks "$KEY_ALIAS" "$phone" "$watch" "$bundle"
+          cp "$phone" "Spusk-$VERSION.apk"
+          cp "$watch" "Spusk-Wear-$VERSION.apk"
+          cp "$bundle" "Spusk-Wear-$VERSION.aab"
 
       - name: Forget the key
         if: always()
@@ -100,5 +94,6 @@ jobs:
           NOTES: ${{ inputs.notes }}
           VERSION: ${{ steps.version.outputs.name }}
         run: |
-          gh release create "v$VERSION" "Spusk-$VERSION.apk" --target "$GITHUB_SHA" --title "Спуск $VERSION" \
-            --notes "${NOTES:-Нужен Android 8 или новее. Скачайте Spusk-$VERSION.apk, откройте на телефоне и разрешите установку.}"
+          gh release create "v$VERSION" "Spusk-$VERSION.apk" "Spusk-Wear-$VERSION.apk" "Spusk-Wear-$VERSION.aab" \
+            --target "$GITHUB_SHA" --title "Спуск $VERSION" \
+            --notes "${NOTES:-Телефон: нужен Android 8 или новее. Скачайте Spusk-$VERSION.apk, откройте на телефоне и разрешите установку. Часы Wear OS 3 и новее: Spusk-Wear-$VERSION.apk ставится через adb, Spusk-Wear-$VERSION.aab загружается в Play Console, см. docs/wear-install.md.}"

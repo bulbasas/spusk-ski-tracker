@@ -139,7 +139,8 @@ private fun StartScreen(onOpen: (Session) -> Unit, onSeason: () -> Unit) {
     var imported by remember { mutableStateOf<Int?>(null) }
     val appUri = remember { Uri.parse("package:" + context.packageName) }
 
-    LaunchedEffect(Unit) { sessions = withContext(Dispatchers.IO) { Sessions.list(context) } }
+    val fromWatch by Tracker.imported.collectAsStateWithLifecycle()
+    LaunchedEffect(fromWatch) { sessions = withContext(Dispatchers.IO) { Sessions.list(context) } }
     LifecycleResumeEffect(Unit) {
         unrestricted = context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName)

@@ -18,8 +18,9 @@ android {
         applicationId = "app.spusk"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        // gradle.properties: the watch app counts its version from the same numbers
+        versionCode = providers.gradleProperty("spusk.versionCode").get().toInt()
+        versionName = providers.gradleProperty("spusk.versionName").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -55,6 +56,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -62,6 +64,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.maplibre)
+    implementation(libs.play.services.wearable) // talks to the watch; the app works without Google Play services
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(libs.androidx.test.junit)

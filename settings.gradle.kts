@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Spusk"
-include(":app")
+include(":core", ":app", ":wear")

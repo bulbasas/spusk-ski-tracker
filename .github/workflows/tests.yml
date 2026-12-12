@@ -1,5 +1,6 @@
-# The algorithms, the release build, then the screens of a made-up ski day in an emulator.
-# No release key and no secrets: the APK built here is signed with the debug key.
+# The algorithms, the release builds of the phone app and the watch app, then the screens: a made-up ski day
+# in a phone emulator and every page of the watch app in Wear OS emulators.
+# No release key and no secrets: what is built here is signed with the debug key.
 name: tests
 
 on:
@@ -26,18 +27,30 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       - name: Algorithms
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew :core:test testDebugUnitTest
       - name: Release build
         run: |
-          ./gradlew assembleRelease
-          ls -l app/build/outputs/apk/release
+          ./gradlew assembleRelease :wear:bundleRelease :wear:assembleDebug
+          ls -l app/build/outputs/apk/release wear/build/outputs/apk/release wear/build/outputs/bundle/release
+      - name: The signature check of the release workflow, here with the debug key
+        env:
+          KEYSTORE_PASSWORD: android
+        run: |
+          bash tools/check_signature.sh ~/.android/debug.keystore androiddebugkey \
+            app/build/outputs/apk/release/app-release.apk \
+            wear/build/outputs/apk/release/wear-release.apk \
+            wear/build/outputs/bundle/release/wear-release.aab
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: build
           path: |
             app/build/outputs/apk/release/*.apk
-            app/build/reports/tests
+            wear/build/outputs/apk/release/*.apk
+            wear/build/outputs/apk/debug/*.apk
+            wear/build/outputs/bundle/release/*.aab
+            core/build/reports/tests
+            wear/build/reports/tests
 
   screens:
     runs-on: ubuntu-latest
@@ -55,7 +68,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build the app and the test
-        run: ./gradlew assembleDebug assembleDebugAndroidTest
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Screens in the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -67,7 +80,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             adb logcat -c
-            ./gradlew connectedDebugAndroidTest || (adb logcat -d -t 3000 > logcat.txt; exit 1)
+            ./gradlew :app:connectedDebugAndroidTest || (adb logcat -d -t 3000 > logcat.txt; exit 1)
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -77,3 +90,49 @@ jobs:
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
             logcat.txt
+
+  # Every page of the watch app with made-up numbers, on a small and a large round watch.
+  wear-screens:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: small-round-wear-os-5
+            api: 34
+            profile: wearos_small_round
+          - name: large-round-wear-os-4
+            api: 33
+            profile: wearos_large_round
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: build
+          path: built
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pages in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: android-wear
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/wear_screens.sh built/wear/build/outputs/apk/release/wear-release.apk built/wear/build/outputs/apk/debug/wear-debug.apk wear-screens
+      - name: Cut the pictures to a circle
+        if: always()
+        run: |
+          pip install --quiet pillow && python3 tools/round.py wear-screens || echo "::warning::The pictures are not cut"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: wear-screens-${{ matrix.name }}
+          path: wear-screens

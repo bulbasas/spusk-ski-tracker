@@ -34,6 +34,7 @@ import app.spusk.core.Sample
 import app.spusk.core.Season
 import app.spusk.core.TrackFormat
 import app.spusk.core.TurnCounter
+import app.spusk.core.WatchState
 import app.spusk.core.haversine
 import app.spusk.core.pressureToAltitude
 import app.spusk.core.runPhrase
@@ -78,6 +79,15 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
     private var fixes = 0
     private var notifiedAt = 0L
     private var notifiedPhase: Phase? = null
+
+    private val watch by lazy { WatchLink(this) }
+    private val tellWatch = object : Runnable {
+        override fun run() {
+            if (!recording) return
+            watch.send(WatchLink.of(state, System.currentTimeMillis()))
+            handler.postDelayed(this, 1000)
+        }
+    }
 
     private val nmea = OnNmeaMessageListener { message, _ ->
         // $GPGGA,...: field 11 is the geoid height. Without a barometer the GPS altitude drives the
@@ -148,7 +158,9 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
         } catch (e: SecurityException) {
             Log.w(TAG, "no location permission", e)
             stopRecording()
+            return
         }
+        handler.post(tellWatch)
     }
 
     private fun listen(type: Int, delay: Int): Boolean {
@@ -247,6 +259,11 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
             settings.active = null
             Tracker.finished.value = Sessions.summarize(file) ?: null.also { file.delete() }
             Tracker.state.value = null
+            // the watch keeps the last run on its second page
+            handler.removeCallbacks(tellWatch)
+            watch.send(
+                WatchState.of(false, System.currentTimeMillis(), Phase.IDLE, null, current = null, runs = state.runs)
+            )
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

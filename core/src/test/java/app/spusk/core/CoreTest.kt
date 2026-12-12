@@ -310,4 +310,45 @@ class CoreTest {
         near(1500.5, other[0].alt, 1e-6)
         near(6.35, other[1].speed, 0.05) // 11.1 m in 1.75 s
     }
+
+    @Test fun `watch state survives the way to the watch`() {
+        val state = WatchState(
+            recording = true, at = 1_797_000_123_456, phase = Phase.RUN, speed = 47.3 / 3.6, run = 3, going = true,
+            avg = 38.1 / 3.6, max = 52.6 / 3.6, turns = 24, dayMax = 61.0 / 3.6,
+        )
+        assertEquals(state, WatchState.decode(state.encode()))
+        val searching = state.copy(recording = false, phase = Phase.LIFT, speed = null, going = false)
+        assertEquals(searching, WatchState.decode(searching.encode()))
+        assertEquals(WatchState(recording = false, at = 5), WatchState.decode(WatchState(false, 5).encode()))
+    }
+
+    @Test fun `watch state of another version is not read`() {
+        val bytes = WatchState(recording = true, at = 1).encode()
+        assertNull(WatchState.decode(bytes.copyOf(bytes.size - 1)))
+        assertNull(WatchState.decode(byteArrayOf()))
+        assertNull(WatchState.decode(bytes.also { it[0] = 2 }))
+        assertNull(WatchState.decode(WatchState(recording = true, at = 1).encode().also { it[2] = 9 }))
+    }
+
+    @Test fun `watch state shows the run that is going on, otherwise the last one`() {
+        val d = SkiDay().stand(60)
+            .lift(300.0).stand(40).run(300.0, 120, 12.0, turns = 40).stand(90)
+            .lift(300.0).stand(10).run(300.0, 60, 22.0, turns = 12).stand(30)
+            .detect()
+        val (a, b) = d.runs
+        val before = WatchState.of(true, 7, Phase.LIFT, null, current = null, runs = emptyList())
+        assertEquals(WatchState(recording = true, at = 7, phase = Phase.LIFT), before)
+        val going = WatchState.of(true, 7, Phase.RUN, 20.0, current = b, runs = listOf(a))
+        assertEquals(2, going.run)
+        assertTrue(going.going)
+        near(b.avgSpeed, going.avg, 1e-9)
+        near(b.maxSpeed, going.max, 1e-9)
+        assertEquals(b.turns, going.turns)
+        near(b.maxSpeed, going.dayMax, 1e-9)
+        val after = WatchState.of(false, 7, Phase.IDLE, null, current = null, runs = listOf(a, b))
+        assertEquals(2, after.run)
+        assertTrue(!after.going)
+        assertEquals(b.turns, after.turns)
+        near(maxOf(a.maxSpeed, b.maxSpeed), after.dayMax, 1e-9)
+    }
 }
