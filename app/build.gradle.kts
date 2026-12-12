@@ -45,6 +45,9 @@ android {
 
     buildFeatures { compose = true }
 
+    // The native code of the map is kept compressed: the APK is half the size.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

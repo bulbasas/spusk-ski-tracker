@@ -56,7 +56,7 @@ class ScreensTest {
         shot("02-start-import-export")
 
         find("12 декабря 2026").click()
-        waitFor("Отправить GPX")
+        waitFor("Таблица")
         tap("Спуски")
         waitFor("4 спуска")
         find("Поездка на машине")
