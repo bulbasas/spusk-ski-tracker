@@ -1,25 +1,20 @@
 package app.spusk
 
-import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
 import app.spusk.core.Sample
 import app.spusk.core.TrackFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -39,101 +34,127 @@ import kotlin.math.sin
 @RunWith(AndroidJUnit4::class)
 class ScreensTest {
 
-    @get:Rule
-    val rule = createAndroidComposeRule<MainActivity>()
+    private val device = UiDevice.getInstance(instrumentation)
 
     @Test
     fun screens() {
-        waitFor("Сезон 2026/27")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            try {
+                walk()
+            } catch (e: Throwable) {
+                shot("failure") // what was on the screen when it went wrong
+                throw e
+            }
+        }
+    }
+
+    private fun walk() {
+        waitFor("Начать запись")
+        find("Сезон 2026/27")
         shot("01-start")
-        list().performScrollToNode(hasText("Сохранить все"))
+        find("Сохранить все")
         shot("02-start-import-export")
 
-        list().performScrollToNode(hasText("12 декабря 2026", substring = true))
-        rule.onNode(hasText("12 декабря 2026", substring = true)).performClick()
+        find("12 декабря 2026").click()
         waitFor("Отправить GPX")
-        rule.onNodeWithText("Спуски").performClick()
+        tap("Спуски")
         waitFor("4 спуска")
-        waitFor("Поездка на машине")
+        find("Поездка на машине")
+        find("4 спуска")
         shot("03-day-runs")
 
-        rule.onNodeWithText("Таблица").performClick()
+        tap("Таблица")
         waitFor("Σ")
         waitFor("время")
         shot("04-day-table")
 
         // without the internet: the track alone
         mapBackground = false
-        rule.onNodeWithText("Карта").performClick()
+        tap("Карта")
         waitFor("подъём")
-        Thread.sleep(4000)
+        Thread.sleep(5000)
         shot("05-day-map-offline")
 
-        rule.onNodeWithText("График").performClick()
+        tap("График")
         waitFor("Высота, м")
         waitFor("Скорость, км/ч")
         shot("06-day-chart")
 
         mapBackground = true
-        rule.onNodeWithText("Карта").performClick()
+        tap("Карта")
         waitFor("подъём")
-        Thread.sleep(15_000) // the map loads
+        Thread.sleep(20_000) // the map loads
         shot("07-day-map")
 
         // a run that should not count goes away and comes back
-        rule.onNodeWithText("Спуски").performClick()
-        rule.onNodeWithText("Спуск 4").performScrollTo().performTouchInput { longClick() }
+        tap("Спуски")
+        find("Спуск 4").click(1500)
         waitFor("Не считать спуск")
         shot("08-day-run-menu")
-        rule.onNodeWithText("Не считать спуск").performClick()
+        tap("Не считать спуск")
         waitFor("3 спуска")
-        rule.onNodeWithText("Вернуть убранные спуски: 1").performScrollTo()
+        find("Вернуть убранные спуски: 1")
         shot("09-day-run-removed")
-        rule.onNodeWithText("Вернуть убранные спуски: 1").performClick()
+        tap("Вернуть убранные спуски: 1")
         waitFor("4 спуска")
-        rule.onNodeWithContentDescription("Назад").performClick()
+        device.findObject(By.desc("Назад")).click()
 
         waitFor("Начать запись")
-        list().performScrollToNode(hasText("Сезон 2026/27", substring = true))
-        rule.onNode(hasText("Сезон 2026/27", substring = true)).performClick()
+        find("Сезон 2026/27").click()
         waitFor("Рекорды")
         waitFor("3 дня")
         shot("10-season")
-        rule.onNodeWithText("⌀").performScrollTo()
+        find("⌀")
         shot("11-season-table")
-        rule.onNodeWithText("2025/26").performScrollTo().performClick()
+        find("2025/26").click()
         waitFor("Сезон 2025/26")
         waitFor("1 день")
         shot("12-season-before")
-        rule.onNodeWithContentDescription("Назад").performClick()
+        device.pressBack()
 
         // Android shows its own windows to send the files and to pick them
         waitFor("Начать запись")
-        list().performScrollToNode(hasText("Сохранить все"))
-        rule.onNodeWithText("Сохранить все").performClick()
+        find("Сохранить все").click()
         Thread.sleep(4000)
         shot("13-export")
-        back()
-        rule.onNodeWithText("Импорт").performClick()
+        device.pressBack()
+        waitFor("Импорт")
+        find("Импорт").click()
         Thread.sleep(4000)
         shot("14-import")
-        back()
+        device.pressBack()
     }
 
-    private fun list() = rule.onNode(hasScrollAction())
+    private fun waitFor(text: String) =
+        assertTrue("«$text» is not on the screen", device.wait(Until.hasObject(By.textContains(text)), 20_000))
 
-    private fun waitFor(text: String) = rule.waitUntil(20_000) {
-        rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    private fun tap(text: String) = find(text).click()
+
+    /** Finds a text, scrolling the page down and then back up if it is not on the screen. */
+    private fun find(text: String): UiObject2 {
+        val selector = By.textContains(text)
+        val h = device.displayHeight
+        val x = device.displayWidth / 2
+        device.wait(Until.hasObject(selector), 3000)
+        for (step in 0 until 24) {
+            val found = visible(selector, h)
+            if (found != null) return found
+            if (step < 12) device.swipe(x, h * 65 / 100, x, h * 35 / 100, 25)
+            else device.swipe(x, h * 35 / 100, x, h * 65 / 100, 25)
+            device.waitForIdle(1500)
+            Thread.sleep(400)
+        }
+        throw AssertionError("«$text» is not found")
     }
 
-    private fun back() {
-        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        Thread.sleep(2000)
-    }
+    /** Clear of the status bar and of the buttons at the bottom. */
+    private fun visible(selector: BySelector, h: Int): UiObject2? = runCatching {
+        device.findObject(selector)?.takeIf { it.visibleBounds.centerY() in h * 8 / 100..h * 90 / 100 }
+    }.getOrNull()
 
     /** The whole screen as the user sees it, the map included. */
     private fun shot(name: String) {
-        rule.waitForIdle()
+        device.waitForIdle(2000)
         Thread.sleep(700)
         val picture = instrumentation.uiAutomation.takeScreenshot()
         File(screens, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
