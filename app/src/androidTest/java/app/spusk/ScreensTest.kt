@@ -130,16 +130,18 @@ class ScreensTest {
     private fun waitFor(text: String) =
         assertTrue("«$text» is not on the screen", device.wait(Until.hasObject(By.textContains(text)), 20_000))
 
-    /** The page may still slide after a swipe, and a touch then only stops it: waits and looks again. */
+    /**
+     * Touches the text that reads exactly so: a note next to a button may hold the same word.
+     * The page may still slide after a swipe, and a touch then only stops it: waits and looks again.
+     */
     private fun tap(text: String) {
-        find(text)
+        find(text, By.text(text))
         Thread.sleep(1500)
-        find(text).click()
+        find(text, By.text(text)).click()
     }
 
     /** Finds a text, scrolling the page down and then back up if it is not on the screen. */
-    private fun find(text: String): UiObject2 {
-        val selector = By.textContains(text)
+    private fun find(text: String, selector: BySelector = By.textContains(text)): UiObject2 {
         val h = device.displayHeight
         val x = device.displayWidth / 2
         device.wait(Until.hasObject(selector), 3000)
