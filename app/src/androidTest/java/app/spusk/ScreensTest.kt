@@ -114,14 +114,14 @@ class ScreensTest {
 
         // Android shows its own windows to pick the files and to send them
         waitFor("Начать запись")
-        find("Импорт").click()
+        tap("Импорт")
         assertTrue("the window to pick files opens", device.wait(Until.gone(By.pkg(PACKAGE)), 10_000))
         Thread.sleep(3000)
         shot("13-import")
         device.pressBack()
         assertTrue(device.wait(Until.hasObject(By.pkg(PACKAGE)), 10_000))
         Thread.sleep(2000)
-        find("Сохранить все").click()
+        tap("Сохранить все")
         Thread.sleep(4000)
         shot("14-export")
         device.pressBack()
@@ -130,7 +130,12 @@ class ScreensTest {
     private fun waitFor(text: String) =
         assertTrue("«$text» is not on the screen", device.wait(Until.hasObject(By.textContains(text)), 20_000))
 
-    private fun tap(text: String) = find(text).click()
+    /** The page may still slide after a swipe, and a touch then only stops it: waits and looks again. */
+    private fun tap(text: String) {
+        find(text)
+        Thread.sleep(1500)
+        find(text).click()
+    }
 
     /** Finds a text, scrolling the page down and then back up if it is not on the screen. */
     private fun find(text: String): UiObject2 {
