@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.StringReader
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 class CoreTest {
 
@@ -147,5 +149,165 @@ class CoreTest {
         TrackFormat.writeGpx(SkiDay().stand(2).samples.asSequence(), "Test", out)
         assertTrue(out.contains("<trkpt lat=\"46.5\" lon=\"11.8\"><ele>"))
         assertTrue(out.contains("<time>2025-12-06T05:46:41Z</time>"))
+    }
+
+    @Test fun phrase() {
+        val run = RunStats(3, 0, 0, 1280.0, 120_000, 17.0, 240.0, 42)
+        assertEquals("Спуск 3. Средняя скорость 38, максимальная 61 километр в час.", runPhrase(run, withTurns = false))
+        assertEquals(
+            "Спуск 3. Средняя скорость 38, максимальная 61 километр в час. 42 поворота.",
+            runPhrase(run, withTurns = true),
+        )
+        assertTrue(runPhrase(run, withTurns = false, record = true).endsWith("в час. Рекорд сезона."))
+    }
+
+    // Rides
+
+    @Test fun `the road to the mountain and home is not counted`() {
+        val said = mutableListOf<Int>()
+        val live = DayDetector { said += it.number }
+        val samples = SkiDay().drive(600, speed = 20.0).stand(60)
+            .lift(300.0).stand(40).run(300.0, 120, 12.0).stand(90)
+            .lift(300.0).stand(10).run(300.0, 60, 22.0).stand(120)
+            .drive(60, speed = 12.0, climb = -1.0) // a steep road: it would be a run
+            .drive(600, speed = 22.0).stand(30)
+            .samples
+        samples.forEach(live::add)
+        assertEquals(listOf(1, 2), said)
+        assertEquals(2, live.runs.size)
+
+        val day = Day.of(samples)!!
+        assertEquals(2, day.rides)
+        assertEquals(listOf(1, 2), day.runs.map { it.number })
+        near(300.0, day.runs[1].vertical, 8.0)
+        near(22.5, day.runs[1].maxSpeed, 0.6)
+        near(900.0, (day.end - day.start) / 1000.0, 3.0)
+        near(300.0, day.liftMs / 1000.0, 15.0)
+    }
+
+    @Test fun `a bus between two lifts ends the run`() {
+        val day = Day.of(
+            SkiDay().lift(300.0).stand(20).run(300.0, 120, 12.0).stand(30)
+                .drive(300, speed = 18.0, climb = -0.3).stand(30)
+                .lift(300.0).stand(10).run(300.0, 60, 22.0).stand(60)
+                .samples
+        )!!
+        assertEquals(1, day.rides)
+        assertEquals(2, day.runs.size)
+        near(300.0, day.runs.first().vertical, 8.0)
+        near(1440.0, day.runs.first().distance, 60.0)
+    }
+
+    @Test fun `fast skiing is not a ride`() {
+        val day = SkiDay().lift(600.0).stand(10).run(300.0, 60, 22.0).run(300.0, 40, 30.0).stand(20).lift(100.0)
+        val vehicle = VehicleDetector()
+        day.samples.forEach(vehicle::add)
+        assertEquals(emptyList<LongRange>(), vehicle.rides)
+        // the same answer as without the search for rides
+        assertEquals(day.detect().runs.toList(), Day.of(day.samples)?.runs)
+    }
+
+    @Test fun `removed run`() {
+        val samples = SkiDay().lift(200.0).run(200.0, 60, 15.0).stand(60).lift(200.0).run(200.0, 50, 18.0).stand(60)
+            .lift(50.0).samples
+        val all = Day.of(samples)!!.runs
+        assertEquals(2, all.size)
+        val left = Day.of(samples, hidden = setOf(all[0].start))!!.runs
+        assertEquals(1, left.size)
+        assertEquals(1, left[0].number)
+        assertEquals(all[1].start, left[0].start)
+    }
+
+    // Totals and the season
+
+    private fun ski(day: Int, month: Int = 12, year: Int = 2026, vertical: Double, maxSpeed: Double) = RunStats(
+        number = 1, start = LocalDateTime.of(year, month, day, 10, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), end = 0,
+        distance = 1000.0, movingMs = 100_000, maxSpeed = maxSpeed, vertical = vertical, turns = 10,
+    )
+
+    @Test fun totals() {
+        val t = Totals(listOf(ski(1, vertical = 300.0, maxSpeed = 15.0), ski(1, vertical = 200.0, maxSpeed = 20.0)))
+        assertEquals(2, t.runs)
+        near(500.0, t.vertical, 1e-6)
+        near(2000.0, t.distance, 1e-6)
+        near(10.0, t.avgSpeed, 1e-6)
+        near(20.0, t.maxSpeed, 1e-6)
+        assertEquals(20, t.turns)
+        near(0.0, Totals(emptyList()).avgSpeed, 0.0)
+    }
+
+    @Test fun `seasons run from July to June`() {
+        fun recording(vararg runs: RunStats) = DayStats(runs[0].start, runs.toList())
+        val seasons = Season.all(
+            listOf(
+                recording(ski(20, vertical = 300.0, maxSpeed = 15.0), ski(20, vertical = 300.0, maxSpeed = 21.0)),
+                recording(ski(20, vertical = 100.0, maxSpeed = 12.0)), // the same day after the lunch
+                recording(ski(5, month = 3, year = 2027, vertical = 500.0, maxSpeed = 18.0)),
+                recording(ski(5, month = 3, year = 2026, vertical = 400.0, maxSpeed = 25.0)),
+            ),
+            ZoneOffset.UTC,
+        )
+        assertEquals(listOf("2026/27", "2025/26"), seasons.map { it.name })
+        val s = seasons.first()
+        assertEquals(2, s.days)
+        assertEquals(3, s.recordings.size)
+        assertEquals(ski(5, month = 3, year = 2027, vertical = 0.0, maxSpeed = 0.0).start, s.recordings[0].start)
+        assertEquals(4, s.totals.runs)
+        near(21.0, s.fastest!!.value, 1e-6)
+        near(700.0, s.biggestDay!!.value, 1e-6)
+        near(3.0, s.mostRuns!!.value, 1e-6)
+        assertEquals(2026, Season.year(ski(30, month = 6, year = 2027, vertical = 0.0, maxSpeed = 0.0).start, ZoneOffset.UTC))
+        assertEquals(2027, Season.year(ski(1, month = 7, year = 2027, vertical = 0.0, maxSpeed = 0.0).start, ZoneOffset.UTC))
+    }
+
+    // The map, the charts, the import
+
+    @Test fun `track is cut by runs and speed`() {
+        val day = SkiDay().lift(300.0).stand(20).run(300.0, 100, 12.0).stand(60).lift(60.0)
+        val parts = Track.parts(day.samples, day.detect().runs)
+        assertNull(parts.first().band) // the lift
+        assertNull(parts.last().band)
+        assertEquals(1, parts.mapNotNull { it.band }.max()) // 43 km/h
+        parts.zipWithNext { a, b -> assertEquals(a.places.last(), b.places.first()) }
+        assertTrue(parts[0].places.size < 120) // 220 fixes, a point per 10 m
+        val fast = parts.first { it.band == 1 }
+        assertTrue(fast.places.size > 85)      // 12 m between the fixes: all are kept
+        assertTrue(fast.places.size < 105)
+    }
+
+    @Test fun profile() {
+        val day = SkiDay().stand(30).lift(300.0).stand(20).run(300.0, 100, 12.0).stand(60)
+        val profile = Track.profile(day.samples, count = 50)
+        assertTrue(profile.size <= 50)
+        assertTrue(profile.size > 40)
+        near(1500.0, profile.first().altitude, 6.0) // the barometer says 1537
+        near(1800.0, profile.maxOf { it.altitude }, 6.0)
+        near(12.5, profile.maxOf { it.speed }, 1.0)
+        assertEquals(emptyList<ProfilePoint>(), Track.profile(emptyList()))
+    }
+
+    @Test fun `GPX of another app`() {
+        val day = SkiDay(barometer = false).stand(120)
+            .lift(250.0).stand(60).run(250.0, 100, 13.0).stand(120)
+            .lift(250.0).stand(60).run(250.0, 80, 16.0).stand(60)
+        val gpx = StringBuilder().also { TrackFormat.writeGpx(day.samples.asSequence(), "Test", it) }.toString()
+        val samples = TrackFormat.fromGpx(gpx)
+        assertEquals(day.samples.size, samples.size)
+        val runs = Day.of(samples)!!.runs
+        assertEquals(2, runs.size)
+        near(13.0, runs.first().avgSpeed, 1.0)
+        near(250.0, runs.first().vertical, 25.0)
+
+        val other = TrackFormat.fromGpx(
+            """
+            <trkpt lon='11.8' lat='46.5'><ele> 1500.5 </ele><time>2026-12-12T09:30:00.250Z</time></trkpt>
+            <trkpt lat="46.5001" lon="11.8"><time>2026-12-12T09:30:02Z</time></trkpt>
+            <trkpt lat="46.5002" lon="11.8"></trkpt>
+            """
+        )
+        assertEquals(2, other.size)
+        assertEquals(1_797_067_800_250, other[0].t)
+        near(1500.5, other[0].alt, 1e-6)
+        near(6.35, other[1].speed, 0.05) // 11.1 m in 1.75 s
     }
 }

@@ -18,6 +18,9 @@ object Format {
     /** Value and unit: 850 м, 1,44 км. */
     fun distance(m: Double) = if (m < 1000) int(m) to "м" else String.format(ru, "%.2f", m / 1000) to "км"
 
+    /** Kilometres without the unit: 1,44. */
+    fun km(m: Double): String = String.format(ru, "%.2f", m / 1000)
+
     /** 4:08, 2:45:08. */
     fun time(ms: Long): String {
         val s = ms / 1000
@@ -27,8 +30,14 @@ object Format {
 
     fun clock(t: Long): String = SimpleDateFormat("HH:mm", ru).format(Date(t))
     fun date(t: Long): String = SimpleDateFormat("d MMMM yyyy, EEEE", ru).format(Date(t))
+    /** 12 декабря. */
+    fun dayMonth(t: Long): String = SimpleDateFormat("d MMMM", ru).format(Date(t))
+
+    /** 12.12. */
+    fun numeric(t: Long): String = SimpleDateFormat("dd.MM", ru).format(Date(t))
     fun turns(n: Int) = "$n ${plural(n, "поворот", "поворота", "поворотов")}"
     fun runs(n: Int) = "$n ${plural(n, "спуск", "спуска", "спусков")}"
+    fun days(n: Int) = "$n ${plural(n, "день", "дня", "дней")}"
 }
 
 fun runTitle(s: TrackState) = when {

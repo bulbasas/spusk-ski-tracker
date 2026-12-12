@@ -35,6 +35,19 @@ data class RunStats(
     val turnsPerMinute get() = if (movingMs > 0) turns / (movingMs / 60_000.0) else 0.0
 }
 
+/** The sums of several runs: a day or a season. */
+class Totals(runs: List<RunStats>) {
+    val runs = runs.size
+    val distance = runs.sumOf { it.distance }       // m
+    val movingMs = runs.sumOf { it.movingMs }
+    val vertical = runs.sumOf { it.vertical }       // m
+    val turns = runs.sumOf { it.turns }
+    val maxSpeed = runs.maxOfOrNull { it.maxSpeed } ?: 0.0 // m/s, the fastest run
+
+    /** Average speed without stops, m/s. */
+    val avgSpeed get() = if (movingMs > 0) distance / (movingMs / 1000.0) else 0.0
+}
+
 /** Barometric altitude in the standard atmosphere, m. Only differences matter to the detector. */
 fun pressureToAltitude(hPa: Double) = 44330.0 * (1 - (hPa / 1013.25).pow(1 / 5.255))
 

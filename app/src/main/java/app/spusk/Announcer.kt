@@ -27,6 +27,8 @@ class Announcer(context: Context) {
         .build()
 
     private var pending: String? = null
+    private var speaking = 0     // phrases that are not over yet
+    private var closing = false
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext, ::onInit)
 
     private fun onInit(result: Int) {
@@ -35,6 +37,7 @@ class Announcer(context: Context) {
         if (!ok) {
             Log.w(TAG, "no Russian voice, init=$result")
             status.value = Status.NO_VOICE
+            if (synchronized(this) { closing }) tts.shutdown()
             return
         }
         tts.setAudioAttributes(attributes)
@@ -44,7 +47,10 @@ class Announcer(context: Context) {
             override fun onStop(id: String?, interrupted: Boolean) = release()
             @Deprecated("Deprecated in Java")
             override fun onError(id: String?) = release()
-            private fun release() { audio.abandonAudioFocusRequest(focus) }
+            private fun release() {
+                audio.abandonAudioFocusRequest(focus)
+                if (synchronized(this@Announcer) { --speaking <= 0 && closing }) tts.shutdown()
+            }
         })
         status.value = Status.READY
         synchronized(this) { pending.also { pending = null } }?.let(::speak)
@@ -62,11 +68,21 @@ class Announcer(context: Context) {
 
     private fun speak(text: String) {
         Log.i(TAG, "say: $text")
+        synchronized(this) { speaking++ }
         audio.requestAudioFocus(focus)
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "run")
     }
 
     fun close() = tts.shutdown()
+
+    /** Lets the phrase that is being said end, then frees the voice. */
+    fun closeWhenDone() {
+        synchronized(this) {
+            closing = true
+            if (speaking > 0 || (pending != null && status.value == Status.STARTING)) return
+        }
+        tts.shutdown()
+    }
 
     private companion object { const val TAG = "Announcer" }
 }

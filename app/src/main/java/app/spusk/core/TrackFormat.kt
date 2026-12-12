@@ -2,6 +2,7 @@ package app.spusk.core
 
 import java.io.Reader
 import java.time.Instant
+import java.time.OffsetDateTime
 
 /** The track file: one CSV line per GPS fix, appended as it arrives, so a crash loses nothing. */
 object TrackFormat {
@@ -42,4 +43,44 @@ object TrackFormat {
         }
         out.append("</trkseg></trk></gpx>\n")
     }
+
+    /**
+     * A track of another app. GPX has no speed: it is the distance from the previous point over the time.
+     * Points without a time are skipped.
+     */
+    fun fromGpx(text: String): List<Sample> {
+        val out = mutableListOf<Sample>()
+        for (point in text.split("<trkpt").drop(1)) {
+            val lat = attribute("lat", point) ?: continue
+            val lon = attribute("lon", point) ?: continue
+            val time = tag("time", point)?.let(::date) ?: continue
+            val alt = tag("ele", point)?.toDoubleOrNull() ?: 0.0
+            var s = Sample(time, lat, lon, alt, baro = null, speed = 0.0, acc = 10.0, turns = 0)
+            val last = out.lastOrNull()
+            if (last != null) {
+                if (s.t <= last.t) continue
+                s = s.copy(speed = haversine(last, s) / ((s.t - last.t) / 1000.0))
+            }
+            out += s
+        }
+        return out
+    }
+
+    private fun attribute(name: String, point: String): Double? {
+        val found = point.indexOf("$name=")
+        if (found < 0) return null
+        return point.substring(found + name.length + 1).drop(1).takeWhile { it != '"' && it != '\'' }.toDoubleOrNull()
+    }
+
+    private fun tag(name: String, point: String): String? {
+        val open = point.indexOf("<$name>")
+        if (open < 0) return null
+        val from = open + name.length + 2
+        val close = point.indexOf("</$name>", from)
+        return if (close < 0) null else point.substring(from, close).trim()
+    }
+
+    /** 2026-12-12T09:30:00Z, with or without parts of a second. Epoch ms. */
+    private fun date(text: String): Long? =
+        runCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()
 }

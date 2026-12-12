@@ -26,12 +26,15 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.spusk.core.DayDetector
 import app.spusk.core.Phase
 import app.spusk.core.RunDetector
 import app.spusk.core.RunStats
 import app.spusk.core.Sample
+import app.spusk.core.Season
 import app.spusk.core.TrackFormat
 import app.spusk.core.TurnCounter
+import app.spusk.core.haversine
 import app.spusk.core.pressureToAltitude
 import app.spusk.core.runPhrase
 import app.spusk.core.verticalRate
@@ -58,7 +61,9 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
     private lateinit var state: TrackState
     private var announcer: Announcer? = null
 
-    private val detector = RunDetector { run -> if (live) announce(run) }
+    private val detector = DayDetector { run -> if (live) announce(run) }
+    private var leftAt: Sample? = null // where the first ride after the last run began
+    private var record = 0.0           // the top speed of the season, m/s; 0 on its first day
     private val turns = TurnCounter()
     private var turnsBefore = 0        // counted before the recording was interrupted
     private var hasBarometer = false
@@ -121,6 +126,10 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
         val interrupted = settings.active?.let(::File)?.takeIf { it.exists() }
         file = interrupted ?: Sessions.newFile(this)
         settings.active = file.path
+        record = runCatching {
+            val year = Season.year(System.currentTimeMillis())
+            Season.all(Sessions.list(this).map { it.stats }).firstOrNull { it.year == year }?.fastest?.value
+        }.getOrNull() ?: 0.0
         state = TrackState(startedAt = System.currentTimeMillis())
         if (interrupted != null) restore()
         writer = FileWriter(file, true)
@@ -201,19 +210,31 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
         writer.write(TrackFormat.line(sample) + "\n")
         writer.flush()
         detector.add(sample)
+        // A forgotten recording: the phone is going home in a car.
+        if (detector.vehicle.riding && leftAt == null) leftAt = detector.vehicle.origin
+        val gone = leftAt?.let { detector.runs.isNotEmpty() && haversine(it, sample) > HOME_DISTANCE } ?: false
         if (sample.acc <= RunDetector.MAX_ACCURACY) {
             altitude = (altitude ?: sample.alt).let { it + 0.2 * (sample.alt - it) }
         }
         state = state.copy(speed = speed, altitude = altitude, lastFixAt = System.currentTimeMillis()).withRuns()
         Tracker.state.value = state
+        if (gone) {
+            Log.i(TAG, "gone home: the recording stops")
+            if (settings.voice) voice().say("Запись остановлена: вы уехали с горы.")
+            stopRecording()
+            return
+        }
         updateNotification()
     }
 
+    private fun voice() = announcer ?: Announcer(this).also { announcer = it }
+
     private fun announce(run: RunStats) {
         Log.i(TAG, "run ${run.number} finished: $run avg=${run.avgSpeed}")
-        if (!settings.voice) return
-        val a = announcer ?: Announcer(this).also { announcer = it }
-        a.say(runPhrase(run, settings.voiceTurns))
+        leftAt = null
+        val isRecord = record > 0 && run.maxSpeed > record
+        if (isRecord) record = run.maxSpeed
+        if (settings.voice) voice().say(runPhrase(run, settings.voiceTurns, isRecord))
     }
 
     private fun stopRecording() {
@@ -242,7 +263,7 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
                 writer.close()
                 Tracker.state.value = null
             }
-            announcer?.close()
+            announcer?.closeWhenDone() // the last phrase may still be going on
             if (wakeLock.isHeld) wakeLock.release()
         }
         thread.quitSafely()
@@ -294,6 +315,7 @@ class TrackingService : Service(), LocationListener, SensorEventListener {
         private const val NOTIFICATION = 1
         private const val ACTION_STOP = "stop"
         private const val TURN_SPEED = 2.0 // m/s
+        private const val HOME_DISTANCE = 8000.0 // m: a ride that far after the skiing is the way home
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, TrackingService::class.java))

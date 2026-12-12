@@ -81,6 +81,8 @@ object Icons {
     val turns = icon("M8 3C20 6 20 10 12 12C4 14 4 18 16 21")
     val clock = icon("M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3M12 7.5V12L15 14")
     val pause = icon("M8 5V19M16 5V19")
+    val flag = icon("M6 21V4M6 5H18L15.5 9L18 13H6")
+    val chevron = icon("M9 5L16 12L9 19")
     val voiceOn = icon("M4 9.5V14.5H7.5L12 18.5V5.5L7.5 9.5ZM15.5 9A4 4 0 0 1 15.5 15M18 6.5A8 8 0 0 1 18 17.5")
     val voiceOff = icon("M4 9.5V14.5H7.5L12 18.5V5.5L7.5 9.5ZM16 9.5L21 14.5M21 9.5L16 14.5")
 

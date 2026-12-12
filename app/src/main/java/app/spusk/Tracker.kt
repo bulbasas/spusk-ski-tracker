@@ -2,9 +2,12 @@ package app.spusk
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
+import app.spusk.core.Day
+import app.spusk.core.DayStats
 import app.spusk.core.Phase
-import app.spusk.core.RunDetector
 import app.spusk.core.RunStats
+import app.spusk.core.Sample
 import app.spusk.core.TrackFormat
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
@@ -13,6 +16,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /** What the recording screen shows. Written by [TrackingService], read by the UI. */
 data class TrackState(
@@ -39,40 +43,73 @@ object Tracker {
 }
 
 /** A finished recording. The track is in [file], the runs are cached next to it as JSON. */
-class Session(val file: File, val startedAt: Long, val endedAt: Long, val liftMs: Long, val runs: List<RunStats>) {
+class Session(
+    val file: File,
+    val startedAt: Long,
+    val endedAt: Long,
+    val liftMs: Long,
+    val runs: List<RunStats>,
+    val hidden: List<Long> = emptyList(), // start times of the runs that the user removed
+    val rides: Int = 0,                   // rides in a car or a bus that were left out
+) {
     val name get() = file.nameWithoutExtension
+    val stats get() = DayStats(startedAt, runs)
 }
 
 object Sessions {
+    /** Of the way the runs are counted: an older summary is counted again. 2: rides are left out. */
+    private const val VERSION = 2
+
     private fun dir(context: Context) = File(context.filesDir, "tracks").apply { mkdirs() }
 
-    fun newFile(context: Context): File {
-        val name = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-        return File(dir(context), "$name.csv").apply { writeText(TrackFormat.HEADER + "\n") }
-    }
+    /** Tracks are named by the time they began. */
+    private fun stamp() = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
 
-    fun list(context: Context): List<Session> {
+    fun newFile(context: Context): File =
+        File(dir(context), stamp().format(Date()) + ".csv").apply { writeText(TrackFormat.HEADER + "\n") }
+
+    fun read(file: File): List<Sample> =
+        if (file.exists()) file.reader().use { TrackFormat.read(it).toList() } else emptyList()
+
+    /** The finished tracks, the newest first. */
+    fun files(context: Context): List<File> {
         val active = context.settings.active
         return dir(context).listFiles { f -> f.extension == "csv" && f.path != active }.orEmpty()
             .sortedByDescending { it.name }
-            .mapNotNull(::load)
     }
 
-    /** Computes the runs from the track and stores them. Null when the track has no GPS fixes. */
-    fun summarize(file: File): Session? {
-        val detector = RunDetector()
-        var first = 0L
-        var last = 0L
-        file.reader().use { r ->
-            TrackFormat.read(r).forEach {
-                if (first == 0L) first = it.t
-                last = it.t
-                detector.add(it)
+    fun list(context: Context): List<Session> = files(context).mapNotNull(::load)
+
+    /** Counts the runs from the track and stores them. Null when the track has no GPS fixes. */
+    fun summarize(file: File, hidden: List<Long> = emptyList()): Session? {
+        val day = Day.of(read(file), hidden.toSet()) ?: return null
+        return Session(file, day.start, day.end, day.liftMs, day.runs, hidden, day.rides).also(::store)
+    }
+
+    /** Adds tracks of this app and GPX files of other apps to the history. Returns how many were new. */
+    fun add(context: Context, files: List<Uri>): Int {
+        val stamp = stamp()
+        val starts = files(context).mapNotNull { runCatching { stamp.parse(it.nameWithoutExtension)?.time }.getOrNull() }
+            .toMutableList()
+        var added = 0
+        for (uri in files) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.reader().readText() }
+            }.getOrNull() ?: continue
+            // GPX has no file type of its own in Android, so the text itself tells what it is.
+            val samples = if ("<trkpt" in text) TrackFormat.fromGpx(text) else TrackFormat.read(text.reader()).toList()
+            val start = samples.firstOrNull()?.t ?: continue
+            // The file is named a little before the first fix, so the same day is one that began within ten minutes.
+            if (starts.any { abs(it - start) < 600_000 }) continue
+            val lines = listOf(TrackFormat.HEADER) + samples.map(TrackFormat::line)
+            val written = runCatching {
+                File(dir(context), stamp.format(Date(start)) + ".csv").writeText(lines.joinToString("\n") + "\n")
             }
+            if (written.isFailure) continue
+            starts += start
+            added++
         }
-        if (first == 0L) return null
-        detector.finish()
-        return Session(file, first, last, detector.liftMs, detector.runs.toList()).also(::store)
+        return added
     }
 
     fun delete(session: Session) {
@@ -87,6 +124,8 @@ object Sessions {
         if (!summary.exists()) return summarize(file)
         return runCatching {
             val o = JSONObject(summary.readText())
+            val hidden = o.optJSONArray("hidden")?.let { a -> (0 until a.length()).map(a::getLong) }.orEmpty()
+            if (o.optInt("version") != VERSION) return summarize(file, hidden)
             val runs = o.getJSONArray("runs")
             Session(
                 file, o.getLong("start"), o.getLong("end"), o.getLong("liftMs"),
@@ -103,6 +142,7 @@ object Sessions {
                         turns = r.getInt("turns"),
                     )
                 },
+                hidden, o.optInt("rides"),
             )
         }.getOrElse { summarize(file) }
     }
@@ -114,10 +154,13 @@ object Sessions {
                 .put("movingMs", r.movingMs).put("maxSpeed", r.maxSpeed).put("vertical", r.vertical)
                 .put("turns", r.turns)
         )
-        summaryFile(s.file).writeText(
-            JSONObject().put("start", s.startedAt).put("end", s.endedAt).put("liftMs", s.liftMs)
-                .put("runs", runs).toString()
-        )
+        runCatching {
+            summaryFile(s.file).writeText(
+                JSONObject().put("version", VERSION).put("start", s.startedAt).put("end", s.endedAt)
+                    .put("liftMs", s.liftMs).put("runs", runs).put("hidden", JSONArray(s.hidden)).put("rides", s.rides)
+                    .toString()
+            )
+        }
     }
 }
 

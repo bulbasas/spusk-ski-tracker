@@ -47,6 +47,9 @@ class SkiDay(
 
     fun walk(seconds: Int, climb: Double) = apply { repeat(seconds) { step(1.3, climb) } }
 
+    /** A car or a bus. */
+    fun drive(seconds: Int, speed: Double, climb: Double = 0.0) = apply { repeat(seconds) { step(speed, climb) } }
+
     /** [turns] full left or right arcs of +-[swing] degrees, evenly over the run. */
     fun run(vertical: Double, seconds: Int, speed: Double, turns: Int = 0, swing: Double = 45.0) = apply {
         val w = PI * turns / seconds

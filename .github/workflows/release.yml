@@ -1,0 +1,101 @@
+# Builds the APK signed with the release key and publishes it as a GitHub Release.
+# Started by hand from `main`. The key lives in the secrets of the environment `release`:
+# KEYSTORE_B64 (base64 of the .jks), KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Что нового в этой версии
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          test -n "$name"
+          if gh release view "v$name" > /dev/null 2>&1; then
+            echo "::error::Release v$name already exists: raise versionCode and versionName in app/build.gradle.kts"
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::The secret KEYSTORE_B64 is empty"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode --ignore-garbage > release.jks
+          # a backslash has a meaning in a properties file
+          escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=$(escape "$KEYSTORE_PASSWORD")"
+            echo "keyAlias=$(escape "$KEY_ALIAS")"
+            echo "keyPassword=$(escape "$KEY_PASSWORD")"
+          } > keystore.properties
+
+      - name: Algorithms
+        run: ./gradlew testDebugUnitTest
+
+      - name: Release build
+        run: ./gradlew assembleRelease
+
+      - name: The APK is signed with the release key
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --print-certs "$apk" > signer.txt
+          digest() { tr -d ': \n' | tr 'A-F' 'a-f'; }
+          signed=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signer.txt | digest)
+          key=$(keytool -list -v -keystore release.jks -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD \
+            | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | digest)
+          test -n "$key" || { echo "::error::Cannot read the key $KEY_ALIAS from the keystore"; exit 1; }
+          if [ "$signed" != "$key" ]; then
+            echo "::error::The APK is not signed with the release key"
+            exit 1
+          fi
+          echo "Signed with the release key, SHA-256 $signed"
+          cp "$apk" "Spusk-${{ steps.version.outputs.name }}.apk"
+
+      - name: Forget the key
+        if: always()
+        run: rm -f release.jks keystore.properties
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          gh release create "v$VERSION" "Spusk-$VERSION.apk" --target "$GITHUB_SHA" --title "Спуск $VERSION" \
+            --notes "${NOTES:-Нужен Android 8 или новее. Скачайте Spusk-$VERSION.apk, откройте на телефоне и разрешите установку.}"

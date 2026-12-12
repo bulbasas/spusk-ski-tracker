@@ -1,3 +1,4 @@
 <paths>
     <cache-path name="gpx" path="gpx/" />
+    <files-path name="tracks" path="tracks/" />
 </paths>
