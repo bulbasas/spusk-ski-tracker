@@ -141,7 +141,7 @@ private fun MapBox(parts: List<TrackPart>, modifier: Modifier) {
             add("track-edge", lines.filter { it.band != null }, Outline, 7f)
             add("track-lift", lines.filter { it.band == null }, Gray, 2.5f)
             bandColors.forEachIndexed { i, color ->
-                add("track-$i", lines.filter { it.band != null && minOf(it.band, bandColors.lastIndex) == i }, color, 4f)
+                add("track-$i", lines.filter { it.band?.let { band -> minOf(band, bandColors.lastIndex) } == i }, color, 4f)
             }
             map.setStyle(builder)
         }

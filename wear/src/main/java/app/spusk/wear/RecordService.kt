@@ -178,13 +178,13 @@ class RecordService : Service(), SensorEventListener, LocationListener {
             if (!recording || plainGps) return
             val boot = Instant.ofEpochMilli(System.currentTimeMillis() - SystemClock.elapsedRealtime())
             for (point in update.latestMetrics.getData(DataType.SPEED)) {
-                speeds += point.getTimeInstantFromBoot(boot).toEpochMilli() to point.value
+                speeds += boot.plus(point.timeDurationFromBoot).toEpochMilli() to point.value
             }
             while (speeds.size > KEPT) speeds.removeFirst()
             for (point in update.latestMetrics.getData(DataType.LOCATION)) {
                 val place = point.value
                 if (place.latitude.isNaN() || place.longitude.isNaN()) continue
-                val t = point.getTimeInstantFromBoot(boot).toEpochMilli()
+                val t = boot.plus(point.timeDurationFromBoot).toEpochMilli()
                 fix(
                     t, place.latitude, place.longitude,
                     alt = place.altitude.takeIf { it.isFinite() } ?: recorder.last?.alt ?: 0.0,
