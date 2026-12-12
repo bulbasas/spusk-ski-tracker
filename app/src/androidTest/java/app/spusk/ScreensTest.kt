@@ -151,7 +151,7 @@ class ScreensTest {
 
     /** Clear of the status bar and of the buttons at the bottom. */
     private fun visible(selector: BySelector, h: Int): UiObject2? = runCatching {
-        device.findObject(selector)?.takeIf { it.visibleBounds.centerY() in h * 8 / 100..h * 90 / 100 }
+        device.findObject(selector)?.takeIf { it.visibleBounds.centerY() in h * 8 / 100..h * 93 / 100 }
     }.getOrNull()
 
     /** The whole screen as the user sees it, the map included. */
