@@ -76,16 +76,14 @@ jobs:
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           "$apksigner" verify --print-certs "$apk" > signer.txt
           digest() { tr -d ': \n' | tr 'A-F' 'a-f'; }
-          signed=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signer.txt | digest)
+          # "Signer #1 certificate SHA-256 digest: …" up to build-tools 36, "V2 Signer: certificate SHA-256 digest: …" from 37.
+          # Every signer must be the release key.
+          signed=$(sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: //p' signer.txt | tr -d ': ' | tr 'A-F' 'a-f' | sort -u)
           key=$(keytool -list -v -keystore release.jks -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD \
             | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | digest)
           test -n "$key" || { echo "::error::Cannot read the key $KEY_ALIAS from the keystore"; exit 1; }
-          # Public data of the certificates, to see which key signed the APK when they differ.
-          echo "apksigner: $apksigner"
-          grep -i "certificate DN\|SHA-256" signer.txt || cat signer.txt
-          echo "the APK: ${signed:-none}"
-          echo "the key: $key"
           if [ "$signed" != "$key" ]; then
+            grep -i "certificate DN\|SHA-256" signer.txt || cat signer.txt # public data of the certificates
             echo "::error::The APK is not signed with the release key"
             exit 1
           fi
