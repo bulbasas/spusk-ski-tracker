@@ -22,23 +22,25 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm size | tee "$out/screen.txt"
 adb shell getprop ro.build.version.release | tee -a "$out/screen.txt"
 
+sleep 20 # the first minute of a watch belongs to its own windows
 adb install -r -g "$release" || { echo "::error::The release build of the watch app is not installed"; exit 1; }
 
 # name, demo, page, then the texts that must be on the screen
 shot() {
   local name=$1 demo=$2 page=$3
   shift 3
-  adb shell am force-stop app.spusk
-  adb shell input keyevent KEYCODE_WAKEUP
-  adb shell am start -W -n "$activity" --es demo "$demo" --ei page "$page" > /dev/null
-  sleep 5
-  adb exec-out screencap -p > "$out/$name.png"
   local try
+  # A watch that has just booted may put its own screens over the app: then the page is opened again.
   for try in 1 2 3 4; do
+    adb shell am force-stop app.spusk
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell am start -W -n "$activity" --es demo "$demo" --ei page "$page" > /dev/null
+    sleep 5
+    adb exec-out screencap -p > "$out/$name.png"
     adb shell uiautomator dump /sdcard/window.xml > /dev/null 2>&1
     adb exec-out cat /sdcard/window.xml > "$out/$name.xml" 2> /dev/null
-    grep -q "app.spusk" "$out/$name.xml" && break
-    sleep 2
+    grep -qF -- "$1" "$out/$name.xml" && break
+    sleep 5
   done
   local text
   for text in "$@"; do

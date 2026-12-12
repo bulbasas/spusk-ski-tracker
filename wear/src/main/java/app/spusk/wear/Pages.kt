@@ -155,7 +155,7 @@ private fun RunPage(run: LastRun?, now: Long) {
             line("Спусков ещё не было", y = 0f, size = 0.075f, color = Dim)
         } else {
             // the labels stand over the small tenths, so the numbers get the whole height
-            number(Format.speed(run.max), y = -0.09f, height = 0.22f, color = Cyan, label = "макс.")
+            number(Format.speed(run.max), y = -0.09f, height = 0.22f, color = Cyan, label = "макс.", labelRoom = "средняя")
             number(Format.speed(run.avg), y = 0.17f, height = 0.22f, color = Cyan, label = "средняя")
             line("за день ${Format.speed(run.dayMax)} км/ч", y = 0.375f, size = 0.06f, color = Dim)
         }
@@ -189,7 +189,7 @@ private fun AmbientPage(state: WatchState?, run: LastRun?, now: Long) {
     Face("$status. Макс. $max, средняя $avg", glow = false) {
         line(time(now), y = -0.345f, size = 0.12f, color = Color.White, weight = FontWeight.Normal)
         if (run != null) {
-            number(max, y = -0.09f, height = 0.22f, color = Color.White, label = "макс.", outline = true)
+            number(max, y = -0.09f, height = 0.22f, color = Color.White, label = "макс.", labelRoom = "средняя", outline = true)
             number(avg, y = 0.17f, height = 0.22f, color = Color.White, label = "средняя", outline = true)
         }
         line(status, y = if (run != null) 0.375f else 0.05f, size = if (run != null) 0.06f else 0.085f, color = Dim)
@@ -223,7 +223,7 @@ private fun StopPage(onStop: () -> Unit) = Round { d ->
 private fun Round(content: @Composable (Dp) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val d = if (maxWidth < maxHeight) maxWidth else maxHeight
     Column(
-        Modifier.fillMaxSize().padding(horizontal = d * 0.13f),
+        Modifier.fillMaxSize().padding(horizontal = d * 0.11f),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) { content(d) }
 }
@@ -231,10 +231,10 @@ private fun Round(content: @Composable (Dp) -> Unit) = BoxWithConstraints(Modifi
 @Composable
 private fun Pill(text: String, color: Color, d: Dp, onClick: () -> Unit) = Box(
     Modifier.clip(RoundedCornerShape(50)).background(color).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = d * 0.075f, vertical = d * 0.06f),
+        .padding(horizontal = d * 0.07f, vertical = d * 0.06f),
     contentAlignment = Alignment.Center,
 ) {
-    Text(text, color = Color.Black, fontSize = (d.value * 0.075f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(text, color = Color.Black, fontSize = (d.value * 0.068f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
 private fun phaseColor(s: WatchState) = when {
@@ -288,20 +288,32 @@ private class Painter(private val scope: DrawScope, private val measurer: TextMe
 
     /**
      * A number with digits [height] high, centred at [y]: 47 with ,3 at half the size. [label] stands
-     * over the small tenths. It shrinks if the circle is narrower there.
+     * over the small tenths, [labelRoom] is the label that the width is counted for. It shrinks if the circle
+     * is narrower there.
      */
-    fun number(text: String, y: Float, height: Float, color: Color, label: String? = null, outline: Boolean = false) {
+    fun number(
+        text: String, y: Float, height: Float, color: Color, label: String? = null, labelRoom: String? = label,
+        outline: Boolean = false,
+    ) {
+        if (text == NONE) { // no number yet: a short dash, not a bar as wide as the digits
+            val w = height * d * 0.45f
+            val h = d * 0.022f
+            scope.drawRect(Dim, Offset(cx - w / 2, cy + y * d - h / 2), androidx.compose.ui.geometry.Size(w, h))
+            return
+        }
         val comma = text.indexOf(',').let { if (it < 0) text.length else it }
         val whole = text.substring(0, comma)
         val part = text.substring(comma)
         val weight = if (outline) FontWeight.Medium else FontWeight.SemiBold
         val labelSize = 0.062f * d
         val labelLayout = label?.let { measure(it, labelSize, FontWeight.Medium) }
+        // two numbers one under the other keep one left edge if both leave room for the longer label
+        val labelWidth = labelRoom?.let { measure(it, labelSize, FontWeight.Medium).size.width } ?: 0
         val room = chord(y - height / 2, y + height / 2)
         var size = height * d / DIGIT
         var wholeLayout = measure(whole, size, weight)
         var partLayout = measure(part, size / 2, weight)
-        fun tail() = max(partLayout.size.width.toFloat(), labelLayout?.let { it.size.width + GAP * size } ?: 0f)
+        fun tail() = max(partLayout.size.width.toFloat(), if (labelLayout != null) labelWidth + GAP * size else 0f)
         repeat(2) {
             val width = wholeLayout.size.width + tail()
             if (width > room) {
@@ -314,10 +326,9 @@ private class Painter(private val scope: DrawScope, private val measurer: TextMe
         val digit = size * DIGIT
         val baseline = cy + y * d + digit / 2
         val style = if (outline) Stroke(width = d * 0.006f) else null
-        val shown = if (text == NONE) Dim else color
-        scope.drawText(wholeLayout, shown, Offset(left, baseline - wholeLayout.firstBaseline), drawStyle = style)
+        scope.drawText(wholeLayout, color, Offset(left, baseline - wholeLayout.firstBaseline), drawStyle = style)
         scope.drawText(
-            partLayout, shown, Offset(left + wholeLayout.size.width, baseline - partLayout.firstBaseline), drawStyle = style,
+            partLayout, color, Offset(left + wholeLayout.size.width, baseline - partLayout.firstBaseline), drawStyle = style,
         )
         if (labelLayout != null) scope.drawText(
             labelLayout, Dim,
