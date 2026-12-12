@@ -104,7 +104,7 @@ class ScreensTest {
         waitFor("Рекорды")
         waitFor("3 дня")
         shot("10-season")
-        find("⌀")
+        find("в среднем за запись")
         shot("11-season-table")
         find("2025/26").click()
         waitFor("Сезон 2025/26")
@@ -112,16 +112,18 @@ class ScreensTest {
         shot("12-season-before")
         device.pressBack()
 
-        // Android shows its own windows to send the files and to pick them
+        // Android shows its own windows to pick the files and to send them
         waitFor("Начать запись")
+        find("Импорт").click()
+        assertTrue("the window to pick files opens", device.wait(Until.gone(By.pkg(PACKAGE)), 10_000))
+        Thread.sleep(3000)
+        shot("13-import")
+        device.pressBack()
+        assertTrue(device.wait(Until.hasObject(By.pkg(PACKAGE)), 10_000))
+        Thread.sleep(2000)
         find("Сохранить все").click()
         Thread.sleep(4000)
-        shot("13-export")
-        device.pressBack()
-        waitFor("Импорт")
-        find("Импорт").click()
-        Thread.sleep(4000)
-        shot("14-import")
+        shot("14-export")
         device.pressBack()
     }
 
@@ -161,6 +163,7 @@ class ScreensTest {
     }
 
     companion object {
+        private const val PACKAGE = "app.spusk"
         private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
         /** Gradle copies this folder from the emulator after the test. */
@@ -181,12 +184,12 @@ class ScreensTest {
             // the road to the mountain, four runs from two lifts, the road home
             write(
                 "2026-12-12 09:30",
-                Hill("2026-12-12 09:30").at(-7000.0, -4200.0, 1250.0).go(0.0, 0.0, 17.0, 310.0).stand(120)
+                Hill("2026-12-12 09:30").at(-2200.0, -1400.0, 1440.0).go(0.0, 0.0, 17.0, 120.0).stand(120)
                     .go(900.0, 1300.0, 5.0, 420.0).stand(20).ski(0.0, 0.0, 12.0, -420.0, wave = 120.0).stand(60)
                     .go(-1100.0, 1000.0, 5.0, 380.0).stand(15).ski(0.0, 0.0, 16.0, -380.0, wave = 90.0).stand(45)
                     .go(900.0, 1300.0, 5.0, 420.0).stand(30).ski(0.0, 0.0, 9.0, -420.0, wave = 200.0).stand(600)
                     .go(-1100.0, 1000.0, 5.0, 380.0).stand(15).ski(0.0, 0.0, 14.0, -380.0, wave = 60.0).stand(90)
-                    .go(-7000.0, -4200.0, 17.0, -310.0).stand(30),
+                    .go(-2200.0, -1400.0, 17.0, -120.0).stand(30),
             )
             write(
                 "2026-12-05 10:05",

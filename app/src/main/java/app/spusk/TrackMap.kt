@@ -136,7 +136,9 @@ private fun MapBox(parts: List<TrackPart>, modifier: Modifier) {
                 )
             }
             val lines = parts.filter { it.places.size > 1 }
-            add("track-outline", lines, Outline, 7f) // the colours stay clear on a light map
+            // a dark edge: the colours stay clear on a light map
+            add("track-lift-edge", lines.filter { it.band == null }, Outline, 4.5f)
+            add("track-edge", lines.filter { it.band != null }, Outline, 7f)
             add("track-lift", lines.filter { it.band == null }, Gray, 2.5f)
             bandColors.forEachIndexed { i, color ->
                 add("track-$i", lines.filter { it.band != null && minOf(it.band, bandColors.lastIndex) == i }, color, 4f)
@@ -147,6 +149,8 @@ private fun MapBox(parts: List<TrackPart>, modifier: Modifier) {
     LaunchedEffect(parts) {
         val bounds = bounds(parts) ?: return@LaunchedEffect
         view.getMapAsync { map ->
+            val corner = (12 * view.resources.displayMetrics.density).toInt()
+            map.uiSettings.setAttributionMargins(corner, 0, 0, corner) // the logo is off, its place is free
             view.post { runCatching { map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80)) } }
         }
     }
