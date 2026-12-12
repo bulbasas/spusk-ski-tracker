@@ -66,5 +66,7 @@ dependencies {
     implementation(libs.health.services)
     implementation(libs.play.services.wearable)
     implementation(libs.guava)
+    // Not used here, but Google Play services bring an old one that breaks the permission requests of the activity.
+    implementation(libs.androidx.fragment)
     testImplementation(libs.junit)
 }
