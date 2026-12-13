@@ -56,14 +56,14 @@ Only what a person notices goes here, not technical work. The iPhone version kee
 ## 1.0 — 2026-12-11
 
 ### en
-- The first version. A recording screen with five rows: speed, vertical drop, distance, turns and time. Any number can become the main one.
-- After each run the voice says its numbers, for example "Run 3. Average speed 38, maximum 61 km/h", with the turns if you like.
+- The first version, in Russian. A recording screen with five rows: speed, vertical drop, distance, turns and time. Any number can become the main one.
+- After each run the voice says its numbers in Russian, for example "Run 3. Average speed 38, maximum 61 km/h", with the turns if you like.
 - The gyroscope counts the turns. The recording goes on with the screen off and continues if the system closes the app.
 - History on the phone and export to GPX.
 
 ### lt
-- Pirmoji versija. Įrašymo ekranas su penkiomis eilutėmis: greitis, aukščio skirtumas, atstumas, posūkiai ir laikas. Bet kurį skaičių galima padaryti pagrindiniu.
-- Po kiekvieno nusileidimo balsas pasako jo skaičius, pavyzdžiui, „Nusileidimas 3. Vidutinis greitis 38, didžiausias 61 km/h“, jei norite, ir posūkius.
+- Pirmoji versija, rusų kalba. Įrašymo ekranas su penkiomis eilutėmis: greitis, aukščio skirtumas, atstumas, posūkiai ir laikas. Bet kurį skaičių galima padaryti pagrindiniu.
+- Po kiekvieno nusileidimo balsas rusiškai pasako jo skaičius, pavyzdžiui, „Nusileidimas 3. Vidutinis greitis 38, didžiausias 61 km/h“, jei norite, ir posūkius.
 - Posūkius skaičiuoja giroskopas. Įrašas vyksta užgesus ekranui ir tęsiasi, jei sistema uždaro programėlę.
 - Istorija telefone ir eksportas į GPX.
 
